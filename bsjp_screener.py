@@ -114,6 +114,28 @@ def init_tables():
     con.close()
 
 
+def is_fca_call_auction(tk: str) -> bool:
+    """Auto-deteksi saham Papan Pemantauan Khusus ([X] / Full Call Auction BEI) via bar 5-menit."""
+    try:
+        wib = timezone(timedelta(hours=7))
+        res = m100.fetch_yahoo(f"{tk}.JK", "5d", "5m")
+        bars, _ = m100.parse_bars(res)
+        if not bars:
+            return False
+        last_day = datetime.fromtimestamp(bars[-1]["t"], wib).strftime("%Y-%m-%d")
+        times = [
+            datetime.fromtimestamp(b["t"], wib).strftime("%H:%M")
+            for b in bars
+            if datetime.fromtimestamp(b["t"], wib).strftime("%Y-%m-%d") == last_day and float(b["v"]) > 0
+        ]
+        if not times:
+            return True
+        has_early_cont = any(t in times for t in ("09:05", "09:10", "09:15", "09:20", "09:25"))
+        return (len(times) <= 10) or (not has_early_cont)
+    except Exception:
+        return False
+
+
 def is_fillable_non_ara(c: float, chg: float) -> bool:
     """Anti-ARA ketat: buffer 5-10% di bawah ARA BEI agar 100% bisa dibeli jam 15:50-16:30."""
     if c <= 200.0:
@@ -814,14 +836,24 @@ def run_screener(max_stocks: int = 160):
     picks_out = {}
     con = db.get_conn()
 
+    fca_cache = {}
     for name, tier, bt_wr, bt_note, is_gated, horizon, ffn, rfn in methods:
         if is_gated and not regime_open:
             picks_out[name] = {"tier": tier, "status": "CASH (Regime Gate CLOSED)", "bt_note": bt_note, "horizon": horizon, "picks": []}
             continue
         hits = [x for x in cands if ffn(x[1], regime_open)]
         hits.sort(key=lambda x: rfn(x[1]), reverse=True)
+        clean_hits = []
+        for tk, f in hits[:10]:
+            if tk not in fca_cache:
+                fca_cache[tk] = is_fca_call_auction(tk)
+            if fca_cache[tk]:
+                continue
+            clean_hits.append((tk, f))
+            if len(clean_hits) >= 3:
+                break
         top = []
-        for rank, (tk, f) in enumerate(hits[:3], 1):
+        for rank, (tk, f) in enumerate(clean_hits[:3], 1):
             top.append({
                 "rank": rank, "ticker": tk, "entry": round(f["c"], 2),
                 "chg_pct": round(f["chg"], 2), "gap_pct": round(f["gap"], 2),
