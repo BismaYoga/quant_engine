@@ -2,35 +2,47 @@
 """
 quant_engine/bsjp_screener.py — Live BSJP & Multi-Method Screener (16:30 WITA) + Auto-Evaluator (10:05 WITA)
 Menjalankan:
-  - GRUP A (Top Rekomendasi Akurasi >= 65%, Mode Jual di Open 09:00 WIB / 10:00 WITA):
-      1. SN04_ARA_Lock              (72.7% WR Net 3Y | PF 6.66 | ARA Hunter)
-      2. SN03_ARA_Chg20             (70.8% WR Net 3Y | PF 5.92 | Strong ARA Momentum)
-      3. SN05_Gap3_Hold_IBS85       (69.9% WR Net 3Y | PF 7.48 | Gap+3% Hold Strong Close)
-      4. SN06_Gap2_Regime_IBS90     (69.3% WR Net 3Y | PF 5.11 | Regime-Gated)
-      5. F03_Fill_Gap2_Regime_IBS85 (68.2% WR Net 2026 | 100% Non-ARA / Fillable, Regime-Gated)
-  - GRUP B (Pendamping Non-ARA Cuan Tertinggi & Metode Lain — Tetap Dicatat & Dievaluasi Besoknya):
-      6. F01_Fill_Gap3_Hold_RVOL3_IBS85 (60.0% WR Net 2026 | 100% Non-ARA | PF 1.81 3Y)
-      7. F09_Fill_S02_Regime_NoARA      (Juara Cuan Bersih Non-ARA 2026: +80.6%, PF 2.89, Regime-Gated)
-      8. S07_HighATR_Momentum           (53.8% Top-1 / 62.0% Top-2 daily WR, Open-Only)
-      9. S01_GapUpHold                  (Baseline Gap Hold)
-     10. POS20_52W_High_Leader          (Non-BSJP 1-Bulan Trend Leader, Avg +9.20%, PF 1.90)
+  - GRUP A (Semua Metode Akurasi >= 65%, Mode Jual di Open 09:00 WIB / 10:00 WITA — tampil di Email, maks 3 saham/metode):
+      1. W1_BSJP_FILL_190          (75.0% WR Net OOS 2026 | PF 22.28 | 100% Non-ARA + CMF20)
+      2. W7_BSJP_T1_090            (74.1% WR Net 2Y | PF 8.21 | 301tr | Gap+1.5% Hold IBS90 RVOL3)
+      3. SN04_ARA_Lock             (72.7% WR Net 3Y | PF 6.66 | ARA Hunter)
+      4. W1_BSJP_FILL_094          (71.4% WR Net OOS 2026 | PF 12.16 | +134% Cum | 100% Non-ARA + CMF20)
+      5. SN03_ARA_Chg20            (70.8% WR Net 3Y | PF 5.92 | Strong ARA Momentum)
+      6. SN05_Gap3_Hold_IBS85      (69.9% WR Net 3Y | PF 7.48 | Gap+3% Hold Strong Close)
+      7. SN06_Gap2_Regime_IBS90    (69.3% WR Net 3Y | PF 5.11 | Regime-Gated)
+      8. F03_Fill_Gap2_Regime_IBS85(68.2% WR Net 2026 | 100% Non-ARA, Regime-Gated)
+      9. W1_BSJP_FILL_282          (65.3% WR Net OOS 2026 | PF 11.55 | 100% Non-ARA Rp 5M+ + CMF20)
+    + Non-BSJP di Email: Swing Institusi KSEI (66.7% WR Net | TP +8% / SL -8%, maks 3 saham)
+  - GRUP B (Pendamping & Metode Lain — Tetap Dicatat & Dievaluasi Besoknya, tidak masuk email utama):
+     10. F01_Fill_Gap3_Hold_RVOL3_IBS85 (60.0% WR Net 2026 | 100% Non-ARA | PF 1.81 3Y)
+     11. F09_Fill_S02_Regime_NoARA      (Juara Cuan Bersih Non-ARA 2026: +80.6%, PF 2.89, Regime-Gated)
+     12. S07_HighATR_Momentum           (53.8% Top-1 / 62.0% Top-2 daily WR, Open-Only)
+     13. S01_GapUpHold                  (Baseline Gap Hold)
+     14. POS20_52W_High_Leader          (Non-BSJP 1-Bulan Trend Leader, Avg +9.20%, PF 1.90)
 
 Semua prediksi dicatat ke quant_100.db (bsjp_method_picks) dan dievaluasi otomatis keesokan paginya
 (--evaluate, 10:05 WITA) untuk memperbarui akurasi live (bsjp_method_live_stats).
 """
 
 import argparse
+import imaplib
 import json
 import os
+import smtplib
+import sqlite3
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone, timedelta
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+from email.utils import formatdate, make_msgid
 
 ENGINE_DIR = os.path.dirname(os.path.abspath(__file__))
 REPORTS_DIR = os.path.join(ENGINE_DIR, "reports")
 CACHE_5Y_PATH = os.path.join(ENGINE_DIR, "backtest_ohlcv_cache_5y.json")
 CACHE_9M_PATH = os.path.join(ENGINE_DIR, "backtest_ohlcv_cache_976.json")
+KEYS_PATH = "/root/.openclaw/halodev_keys.json"
 os.makedirs(REPORTS_DIR, exist_ok=True)
 if ENGINE_DIR not in sys.path:
     sys.path.insert(0, ENGINE_DIR)
@@ -114,10 +126,19 @@ def is_fillable_non_ara(c: float, chg: float) -> bool:
 def build_methods():
     """Return ordered list of (name, tier, bt_wr_net, bt_note, regime_gated, exit_horizon, filter_fn, rank_fn)."""
     return [
-        # --- GRUP A: AKURASI >= 65% (TOP REKOMENDASI UTAMA) ---
+        # --- GRUP A: SEMUA METODE AKURASI >= 65% (TAMPIL DI EMAIL, MAKS 3 SAHAM/METODE) ---
+        ("W1_BSJP_FILL_190", "A_65PLUS", 75.0, "OOS 2026 WR 75.0% | PF 22.28 | 100% Non-ARA + CMF20", False, "OPEN_T1",
+         lambda f, ro: f["fill"] and f["gap"] >= 1.5 and f["hold"] and f["ibs"] >= 90 and f["rvol"] >= 3.5 and f["tb"] >= 15 and f["cmf20"] >= 0.05,
+         lambda f: f["rvol"] * 10 + f["ibs"] + f["chg"] * 1.5 + f["cmf20"] * 30),
+        ("W7_BSJP_T1_090", "A_65PLUS", 74.1, "2Y WR 74.1% (301tr) | PF 8.21 | Gap+1.5% Hold IBS90", False, "OPEN_T1",
+         lambda f, ro: f["gap"] >= 1.5 and f["hold"] and f["ibs"] >= 90 and f["rvol"] >= 3.0 and f["tb"] >= 5,
+         lambda f: f["rvol"] * 10 + f["ibs"] + f["chg"] * 1.5 + f["cmf20"] * 20),
         ("SN04_ARA_Lock", "A_65PLUS", 72.7, "3Y WR 72.7% | PF 6.66 (ARA Hunter)", False, "OPEN_T1",
          lambda f, ro: f["ibs"] >= 99 and f["chg"] >= 24 and f["rvol"] >= 2 and f["tb"] >= 5,
          lambda f: f["rvol"] * 10 + f["ibs"] + f["chg"] * 2),
+        ("W1_BSJP_FILL_094", "A_65PLUS", 71.4, "OOS 2026 WR 71.4% | PF 12.16 | +134% Cum | 100% Non-ARA", False, "OPEN_T1",
+         lambda f, ro: f["fill"] and f["gap"] >= 1.0 and f["hold"] and f["ibs"] >= 90 and f["rvol"] >= 3.5 and f["tb"] >= 15 and f["cmf20"] >= 0.05,
+         lambda f: f["rvol"] * 10 + f["ibs"] + f["chg"] * 1.5 + f["cmf20"] * 30),
         ("SN03_ARA_Chg20", "A_65PLUS", 70.8, "3Y WR 70.8% | PF 5.92 (Strong ARA)", False, "OPEN_T1",
          lambda f, ro: f["ibs"] >= 98 and f["chg"] >= 20 and f["rvol"] >= 3 and f["tb"] >= 10,
          lambda f: f["rvol"] * 10 + f["ibs"] + f["chg"] * 2),
@@ -130,6 +151,9 @@ def build_methods():
         ("F03_Fill_Gap2_Regime_IBS85", "A_65PLUS", 68.2, "2026 WR 68.2% | 100% Non-ARA, Regime-Gated", True, "OPEN_T1",
          lambda f, ro: f["fill"] and ro and f["gap"] >= 2.0 and f["hold"] and f["rvol"] >= 2 and f["ibs"] >= 85 and f["tb"] >= 5,
          lambda f: f["rvol"] * 10 + f["ibs"] + f["chg"] * 2),
+        ("W1_BSJP_FILL_282", "A_65PLUS", 65.3, "OOS 2026 WR 65.3% | PF 11.55 | +113.8% | 100% Non-ARA Rp 5M+", False, "OPEN_T1",
+         lambda f, ro: f["fill"] and f["gap"] >= 2.0 and f["hold"] and f["ibs"] >= 90 and f["rvol"] >= 3.5 and f["tb"] >= 5 and f["cmf20"] >= 0.05,
+         lambda f: f["rvol"] * 10 + f["ibs"] + f["chg"] * 1.5 + f["cmf20"] * 30),
 
         # --- GRUP B: PENDAMPING NON-ARA & METODE LAIN (DICATAT & DIEVALUASI HARIAN) ---
         ("F01_Fill_Gap3_Hold_RVOL3_IBS85", "B_TRACKED", 60.0, "3Y WR 59.3% | PF 1.81 | 100% Non-ARA", False, "OPEN_T1",
@@ -194,15 +218,547 @@ def fetch_stock_features(tk: str):
     avg_v20 = sum(float(b["v"]) for b in bars[-21:-1]) / 20.0
     rvol = float(last["v"]) / max(1.0, avg_v20)
     closes = [float(b["c"]) for b in bars]
+    sma20 = sum(closes[-20:]) / min(20, len(closes))
     sma50 = sum(closes[-50:]) / 50.0
     sma200 = sum(closes[-200:]) / min(200, len(closes))
     h200 = max(float(b["h"]) for b in bars[-min(201, len(bars)):-1])
     ret20 = (c - closes[-21]) / max(1e-6, closes[-21]) * 100.0
+    mfv_sum = 0.0
+    vol_sum = 0.0
+    for b in bars[-20:]:
+        bh, bl, bc, bv = float(b["h"]), float(b["l"]), float(b["c"]), float(b["v"])
+        mfm = ((bc - bl) - (bh - bc)) / max(1e-6, bh - bl)
+        mfv_sum += mfm * bv
+        vol_sum += bv
+    cmf20 = mfv_sum / max(1.0, vol_sum)
+    bar_date = last.get("date") or datetime.fromtimestamp(last["t"], WITA).strftime("%Y-%m-%d")
     return tk, {
         "c": c, "o": o, "h": h, "l": l, "chg": chg, "gap": gap, "hold": hold,
         "ibs": ibs, "rvol": rvol, "tb": tb, "fill": is_fillable_non_ara(c, chg),
-        "sma50": sma50, "sma200": sma200, "h200": h200, "ret20": ret20,
+        "cmf20": cmf20, "sma20": sma20, "sma50": sma50, "sma200": sma200, "h200": h200, "ret20": ret20,
+        "bar_date": bar_date,
     }
+
+
+def should_send_email(regime_open: bool, picks_out: dict) -> tuple:
+    """
+    Anti-Spam Email Gate (hanya kirim ke Primary Inbox jika high-conviction):
+      1. Regime Gate wajib OPEN (Risk-On).
+      2. Minimal salah satu metode Non-ARA / Gap utama TIDAK CASH (ada kandidat).
+      3. Minimal >= 2 metode di Grup A (>=65% WR) aktif.
+    """
+    if not regime_open:
+        return False, "Regime Gate CLOSED"
+    sniper_non_ara_or_gap = any(
+        bool(picks_out.get(m, {}).get("picks"))
+        for m in (
+            "W1_BSJP_FILL_190", "W1_BSJP_FILL_094", "W1_BSJP_FILL_282",
+            "W7_BSJP_T1_090", "SN05_Gap3_Hold_IBS85", "SN06_Gap2_Regime_IBS90", "F03_Fill_Gap2_Regime_IBS85",
+        )
+    )
+    if not sniper_non_ara_or_gap:
+        return False, "Metode Non-ARA & Gap utama semuanya CASH"
+    active_group_a = sum(
+        1 for m, info in picks_out.items()
+        if info.get("tier") == "A_65PLUS" and info.get("picks")
+    )
+    if active_group_a < 2:
+        return False, f"Hanya {active_group_a} metode Grup A aktif (<2)"
+    return True, f"HIGH-CONVICTION ({active_group_a} metode Grup A aktif)"
+
+
+FRIENDLY_STRATEGY_NAMES = {
+    "W1_BSJP_FILL_190": "Arus Dana Kuat & Volume Ekstrem (Non-ARA)",
+    "W7_BSJP_T1_090": "Gap-Up Penutupan Kuat (Volume 3x)",
+    "SN04_ARA_Lock": "Momentum Penutupan Kuat (ARA)",
+    "W1_BSJP_FILL_094": "Akumulasi Arus Dana Likuid (Non-ARA)",
+    "SN03_ARA_Chg20": "Breakout Momentum Harian (ARA)",
+    "SN05_Gap3_Hold_IBS85": "Gap-Up +3% & Lonjakan Volume",
+    "SN06_Gap2_Regime_IBS90": "Gap-Up Terkonfirmasi Pasar",
+    "F03_Fill_Gap2_Regime_IBS85": "Gap-Up Likuid Terkonfirmasi (Non-ARA)",
+    "W1_BSJP_FILL_282": "Arus Dana & Gap-Up Menengah (Non-ARA)",
+    "F01_Fill_Gap3_Hold_RVOL3_IBS85": "Momentum Gap Likuid (Non-ARA)",
+    "F09_Fill_S02_Regime_NoARA": "Seleksi Likuid Terkonfirmasi",
+    "S07_HighATR_Momentum": "Momentum Volatilitas Tinggi",
+    "S01_GapUpHold": "Gap-Up Bertahan",
+    "POS20_52W_High_Leader": "Tren 52-Minggu (Posisi 20 Hari)",
+}
+
+
+def load_latest_evaluated_recap() -> dict | None:
+    """Ambil hasil evaluasi hari terakhir yang sudah selesai (Exit Open) untuk ditampilkan di email."""
+    con = db.get_conn()
+    latest = con.execute("""
+        SELECT scan_date, MAX(eval_date)
+        FROM bsjp_method_picks
+        WHERE status = 'EVALUATED' AND exit_price IS NOT NULL AND net_ret_pct IS NOT NULL
+        GROUP BY scan_date
+        ORDER BY scan_date DESC
+        LIMIT 1
+    """).fetchone()
+    if not latest:
+        con.close()
+        return None
+    last_scan, last_eval = latest[0], latest[1]
+    rows = con.execute("""
+        SELECT method_name, tier, ticker, entry_close, exit_price, gross_ret_pct, net_ret_pct
+        FROM bsjp_method_picks
+        WHERE scan_date = ? AND status = 'EVALUATED' AND rank = 1 AND exit_price IS NOT NULL
+        ORDER BY CASE WHEN tier = 'A_65PLUS' THEN 0 ELSE 1 END, id ASC
+    """, (last_scan,)).fetchall()
+    con.close()
+    if not rows:
+        return None
+    dedup = []
+    seen_tk = set()
+    for mname, tier, tk, ent, ex, gross, net in rows:
+        if tk in seen_tk:
+            continue
+        seen_tk.add(tk)
+        dedup.append({
+            "ticker": tk,
+            "strategy": FRIENDLY_STRATEGY_NAMES.get(mname, mname),
+            "entry": float(ent),
+            "exit_open": float(ex),
+            "gross_pct": float(gross),
+            "net_pct": float(net),
+        })
+        if len(dedup) >= 5:
+            break
+    if not dedup:
+        return None
+    wins = sum(1 for r in dedup if r["net_pct"] > 0)
+    avg_net = sum(r["net_pct"] for r in dedup) / len(dedup)
+    return {
+        "scan_date": last_scan,
+        "eval_date": last_eval or "",
+        "rows": dedup,
+        "wins": wins,
+        "total": len(dedup),
+        "avg_net": round(avg_net, 2),
+    }
+
+
+KSEI_DB_PATH = "/root/.local/share/idx/ownership.sqlite"
+KSEI_INST_TYPES = {
+    "MUTUAL FUNDS", "PENSION FUNDS", "INSURANCE", "SOVEREIGN WEALTH FUND",
+    "HEDGE FUND", "INVESTMENT ADVISORS", "INVESTMENT MANAGER", "PRIVATE BANK",
+    "BANK", "TRUSTEE BANK", "FINANCIAL INSTITUTIONAL", "EXCHANGE TRADED FUNDS",
+    "PRIVATE EQUITY", "VENTURE CAPITAL", "SECURITIES COMPANY", "BROKERAGE FIRMS",
+}
+
+
+def load_ksei_inst_delta() -> tuple:
+    """Baca perubahan porsi Institusi & Asing KSEI (>1%) dari 2 rilis bulanan terbaru."""
+    if not os.path.exists(KSEI_DB_PATH):
+        return "", {}
+    try:
+        con = sqlite3.connect(KSEI_DB_PATH)
+        rels = con.execute("SELECT id, as_of FROM releases ORDER BY as_of DESC LIMIT 2").fetchall()
+        if len(rels) < 2:
+            con.close()
+            return "", {}
+        cur_id, cur_asof = rels[0]
+        prv_id, _ = rels[1]
+        snap = {}
+        for rid, key in ((cur_id, "cur"), (prv_id, "prv")):
+            for sym, itype, lf, pct in con.execute(
+                "SELECT symbol, investor_type, local_foreign, pct FROM holdings WHERE release_id=?", (rid,)
+            ):
+                d = snap.setdefault(sym, {"cur_i": 0.0, "prv_i": 0.0, "cur_f": 0.0, "prv_f": 0.0})
+                p = float(pct or 0.0)
+                if (itype or "").upper() in KSEI_INST_TYPES:
+                    d[f"{key}_i"] += p
+                if (lf or "").upper() == "A":
+                    d[f"{key}_f"] += p
+        con.close()
+        out = {}
+        for sym, d in snap.items():
+            out[sym] = {
+                "d_inst": round(d["cur_i"] - d["prv_i"], 2),
+                "d_for": round(d["cur_f"] - d["prv_f"], 2),
+                "inst_pct": round(d["cur_i"], 2),
+            }
+        return cur_asof, out
+    except Exception:
+        return "", {}
+
+
+def build_ksei_swing_picks(cands: list, ksei_map: dict, limit: int = 4) -> list:
+    """Strategi Juara Non-BSJP (66.7% WR Net): Institusi KSEI naik >= +0.3% + Harga > MA20 + Likuid >= Rp 10M."""
+    hits = []
+    for tk, f in cands:
+        km = ksei_map.get(tk)
+        if not km or km["d_inst"] < 0.3:
+            continue
+        if f["c"] <= f.get("sma20", 0.0) or f["tb"] < 10.0:
+            continue
+        hits.append({
+            "ticker": tk,
+            "price": round(f["c"], 2),
+            "tp8": round(f["c"] * 1.08),
+            "sl8": round(f["c"] * 0.92),
+            "d_inst": km["d_inst"],
+            "d_for": km["d_for"],
+            "tb": round(f["tb"], 1),
+        })
+    hits.sort(key=lambda x: x["d_inst"], reverse=True)
+    return hits[:limit]
+
+
+def build_consensus_picks(methods: list, picks_out: dict, limit: int = 3) -> list:
+    """Konsensus lintas strategi Grup A (>=65% WR): saham yang paling banyak muncul di beberapa metode."""
+    agg = {}
+    for name, tier, bt_wr, *_ in methods:
+        if tier != "A_65PLUS":
+            continue
+        pks = picks_out.get(name, {}).get("picks", [])[:3]
+        friendly = FRIENDLY_STRATEGY_NAMES.get(name, name)
+        for p in pks:
+            tk = p["ticker"]
+            rec = agg.setdefault(tk, {
+                "ticker": tk, "entry": p["entry"], "chg_pct": p["chg_pct"],
+                "rvol": p["rvol"], "turnover_b": p["turnover_b"], "fillable": p["fillable"],
+                "count": 0, "score": 0.0, "strategies": [],
+            })
+            rec["count"] += 1
+            rank_bonus = 1.2 if p["rank"] == 1 else (1.0 if p["rank"] == 2 else 0.8)
+            rec["score"] += (bt_wr / 100.0) * rank_bonus + (0.25 if p["fillable"] else 0.0)
+            rec["strategies"].append(friendly)
+    out = sorted(agg.values(), key=lambda x: (x["count"], x["score"]), reverse=True)
+    return out[:limit]
+
+
+def build_email_html(
+    scan_date: str,
+    regime_badge: str,
+    ihsg_now: float,
+    ihsg_sma20: float,
+    gro: float,
+    methods: list,
+    picks_out: dict,
+    live_stats: dict,
+    is_primary: bool = True,
+    recent_recap: dict | None = None,
+    ksei_asof: str = "",
+    ksei_map: dict | None = None,
+    ksei_swing: list | None = None,
+) -> str:
+    ksei_map = ksei_map or {}
+    ihsg_vs_ma = (ihsg_now - ihsg_sma20) / max(1e-6, ihsg_sma20) * 100.0
+    ihsg_delta_color = "#0D6E4C" if ihsg_vs_ma >= 0 else "#A61C1C"
+    gro_label = "Positif" if gro >= 5 else ("Netral" if gro >= -10 else "Negatif")
+    gro_color = "#0D6E4C" if gro >= 5 else ("#525252" if gro >= -10 else "#A61C1C")
+
+    font_display = "'Space Grotesk','Helvetica Neue',Arial,sans-serif"
+    font_body = "'IBM Plex Sans','Helvetica Neue',Arial,sans-serif"
+    font_mono = "'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace"
+
+    # 1. Consensus Top Picks (Flat Swiss Editorial Table — zero pills, zero nested cards)
+    consensus = build_consensus_picks(methods, picks_out, limit=3)
+    consensus_section = ""
+    if consensus:
+        c_rows = []
+        for idx_c, c_item in enumerate(consensus, 1):
+            km = ksei_map.get(c_item["ticker"])
+            ksei_note = f" / Inst +{km['d_inst']:.1f}%" if (km and km["d_inst"] >= 0.3) else ""
+            if c_item["fillable"]:
+                liq_txt = "<span style='color:#0D6E4C;font-weight:600;'>Non-ARA</span>"
+            else:
+                liq_txt = "<span style='color:#9A5B13;font-weight:600;'>ARA</span>"
+            c_rows.append(
+                "<tr>"
+                f"<td style='padding:12px 0;border-bottom:1px solid #E5E5E5;vertical-align:baseline;width:28px;font-family:{font_mono};font-size:12px;color:#8A8A8A;'>0{idx_c}</td>"
+                f"<td style='padding:12px 8px 12px 0;border-bottom:1px solid #E5E5E5;vertical-align:baseline;'>"
+                f"<span style='font-family:{font_display};font-size:16px;font-weight:700;color:#0A0A0A;letter-spacing:-0.01em;'>{c_item['ticker']}</span>"
+                f"<div style='font-size:12px;color:#666666;margin-top:2px;'>{c_item['count']} strategi &middot; Vol {c_item['rvol']:.1f}x &middot; Rp {c_item['turnover_b']:.1f}M{ksei_note}</div></td>"
+                f"<td style='padding:12px 12px;border-bottom:1px solid #E5E5E5;text-align:right;vertical-align:baseline;font-family:{font_mono};font-variant-numeric:tabular-nums;'>"
+                f"<div style='font-size:14px;font-weight:600;color:#0A0A0A;'>{c_item['entry']:,.0f}</div>"
+                f"<div style='font-size:11px;color:#0D6E4C;margin-top:2px;'>{c_item['chg_pct']:+.1f}%</div></td>"
+                f"<td style='padding:12px 0;border-bottom:1px solid #E5E5E5;text-align:right;vertical-align:baseline;font-family:{font_mono};font-size:11px;white-space:nowrap;'>{liq_txt}</td>"
+                "</tr>"
+            )
+        consensus_section = f"""
+        <div style="padding:28px 0 0 0;">
+          <table style="width:100%;border-collapse:collapse;border-bottom:2px solid #0A0A0A;">
+            <tr>
+              <td style="padding-bottom:8px;font-family:{font_mono};font-size:11px;font-weight:600;letter-spacing:0.1em;color:#0A0A0A;text-transform:uppercase;">01 &mdash; Konsensus Utama</td>
+              <td style="padding-bottom:8px;text-align:right;font-size:11px;color:#737373;">Lintas strategi &ge; 65%</td>
+            </tr>
+          </table>
+          <table style="width:100%;border-collapse:collapse;">
+            <tbody>{"".join(c_rows)}</tbody>
+          </table>
+        </div>
+        """
+
+    # 2. Per-Strategy Breakdown (Sharp typographic rows, no boxes-in-boxes)
+    active_blocks = []
+    cash_names = []
+    for name, tier, bt_wr, bt_note, is_gated, horizon, _, _ in methods:
+        if tier != "A_65PLUS":
+            continue
+        info = picks_out.get(name, {"picks": [], "status": "CASH (0 lolos)"})
+        pks = info.get("picks", [])[:3]
+        friendly = FRIENDLY_STRATEGY_NAMES.get(name, name)
+        ls = live_stats.get(name)
+        acc_str = f"{ls['wr_net']:.0f}%" if (ls and ls["tr"] >= 5) else f"{bt_wr:.1f}%"
+
+        if not pks:
+            cash_names.append(f"{friendly} ({acc_str})")
+            continue
+
+        pick_rows = []
+        for idx_p, p in enumerate(pks, 1):
+            km = ksei_map.get(p["ticker"])
+            ksei_txt = f" &middot; Inst +{km['d_inst']:.1f}%" if (km and km["d_inst"] >= 0.3) else ""
+            liq_txt = "<span style='color:#0D6E4C;'>Non-ARA</span>" if p["fillable"] else "<span style='color:#9A5B13;'>ARA</span>"
+            pick_rows.append(
+                "<tr>"
+                f"<td style='padding:8px 0;border-bottom:1px solid #F0F0F0;width:24px;font-family:{font_mono};font-size:11px;color:#8A8A8A;'>{idx_p}.</td>"
+                f"<td style='padding:8px 8px 8px 0;border-bottom:1px solid #F0F0F0;'>"
+                f"<span style='font-family:{font_display};font-size:14px;font-weight:700;color:#0A0A0A;'>{p['ticker']}</span>"
+                f"<span style='font-size:12px;color:#737373;margin-left:8px;'>Vol {p['rvol']:.1f}x &middot; Rp {p['turnover_b']:.1f}M{ksei_txt}</span></td>"
+                f"<td style='padding:8px 10px;border-bottom:1px solid #F0F0F0;text-align:right;font-family:{font_mono};font-size:13px;color:#0A0A0A;white-space:nowrap;'>{p['entry']:,.0f} <span style='color:#0D6E4C;font-size:11px;'>({p['chg_pct']:+.1f}%)</span></td>"
+                f"<td style='padding:8px 0;border-bottom:1px solid #F0F0F0;text-align:right;font-family:{font_mono};font-size:11px;white-space:nowrap;'>{liq_txt}</td>"
+                "</tr>"
+            )
+
+        active_blocks.append(f"""
+        <div style="padding-top:16px;">
+          <table style="width:100%;border-collapse:collapse;border-bottom:1px solid #0A0A0A;">
+            <tr>
+              <td style="padding-bottom:5px;font-size:13px;font-weight:600;color:#0A0A0A;">{friendly}</td>
+              <td style="padding-bottom:5px;text-align:right;font-family:{font_mono};font-size:11px;color:#666666;">WR {acc_str}</td>
+            </tr>
+          </table>
+          <table style="width:100%;border-collapse:collapse;">
+            <tbody>{"".join(pick_rows)}</tbody>
+          </table>
+        </div>
+        """)
+
+    cash_line = ""
+    if cash_names:
+        cash_line = (
+            f"<div style='margin-top:16px;padding-top:12px;border-top:1px solid #E5E5E5;font-size:12px;color:#737373;line-height:1.6;'>"
+            f"<span style='font-family:{font_mono};font-size:10px;text-transform:uppercase;letter-spacing:0.08em;color:#525252;'>Status Kas (0 kandidat):</span> "
+            f"{' &middot; '.join(cash_names)}"
+            f"</div>"
+        )
+
+    picks_section = f"""
+    <div style="padding:32px 0 0 0;">
+      <table style="width:100%;border-collapse:collapse;border-bottom:2px solid #0A0A0A;">
+        <tr>
+          <td style="padding-bottom:8px;font-family:{font_mono};font-size:11px;font-weight:600;letter-spacing:0.1em;color:#0A0A0A;text-transform:uppercase;">02 &mdash; Rincian per Strategi</td>
+          <td style="padding-bottom:8px;text-align:right;font-size:11px;color:#737373;">Maks. 3 emiten / strategi</td>
+        </tr>
+      </table>
+      {"".join(active_blocks)}
+      {cash_line}
+    </div>
+    """
+
+    # 3. KSEI Institutional Swing (Non-BSJP)
+    ksei_section = ""
+    if ksei_swing:
+        k_rows = []
+        for p in ksei_swing:
+            k_rows.append(
+                "<tr>"
+                f"<td style='padding:10px 0;border-bottom:1px solid #E5E5E5;font-family:{font_display};font-size:14px;font-weight:700;color:#0A0A0A;'>{p['ticker']}</td>"
+                f"<td style='padding:10px 8px;border-bottom:1px solid #E5E5E5;text-align:right;font-family:{font_mono};font-size:12px;color:#0D6E4C;font-weight:600;'>+{p['d_inst']:.1f}%</td>"
+                f"<td style='padding:10px 8px;border-bottom:1px solid #E5E5E5;text-align:right;font-family:{font_mono};font-size:12px;color:#0A0A0A;'>{p['price']:,.0f}</td>"
+                f"<td style='padding:10px 8px;border-bottom:1px solid #E5E5E5;text-align:right;font-family:{font_mono};font-size:12px;color:#0D6E4C;'>{p['tp8']:,.0f}</td>"
+                f"<td style='padding:10px 0;border-bottom:1px solid #E5E5E5;text-align:right;font-family:{font_mono};font-size:12px;color:#A61C1C;'>{p['sl8']:,.0f}</td>"
+                "</tr>"
+            )
+        ksei_section = f"""
+        <div style="padding:32px 0 0 0;">
+          <table style="width:100%;border-collapse:collapse;border-bottom:2px solid #0A0A0A;">
+            <tr>
+              <td style="padding-bottom:8px;font-family:{font_mono};font-size:11px;font-weight:600;letter-spacing:0.1em;color:#0A0A0A;text-transform:uppercase;">03 &mdash; Swing Institusi KSEI (Non-BSJP)</td>
+              <td style="padding-bottom:8px;text-align:right;font-family:{font_mono};font-size:11px;color:#737373;">{ksei_asof} &middot; TP +8% / SL -8%</td>
+            </tr>
+          </table>
+          <table style="width:100%;border-collapse:collapse;">
+            <thead>
+              <tr style="border-bottom:1px solid #D4D4D4;">
+                <th style="padding:8px 0;text-align:left;font-family:{font_mono};font-size:10px;font-weight:500;color:#737373;text-transform:uppercase;">Emiten</th>
+                <th style="padding:8px 8px;text-align:right;font-family:{font_mono};font-size:10px;font-weight:500;color:#737373;text-transform:uppercase;">&Delta; Inst</th>
+                <th style="padding:8px 8px;text-align:right;font-family:{font_mono};font-size:10px;font-weight:500;color:#737373;text-transform:uppercase;">Harga</th>
+                <th style="padding:8px 8px;text-align:right;font-family:{font_mono};font-size:10px;font-weight:500;color:#737373;text-transform:uppercase;">Target</th>
+                <th style="padding:8px 0;text-align:right;font-family:{font_mono};font-size:10px;font-weight:500;color:#737373;text-transform:uppercase;">Batas</th>
+              </tr>
+            </thead>
+            <tbody>{"".join(k_rows)}</tbody>
+          </table>
+        </div>
+        """
+
+    # 4. Latest Evaluated Recap
+    recap_section = ""
+    if recent_recap and recent_recap.get("rows"):
+        recap_rows_html = []
+        for r in recent_recap["rows"]:
+            net_v = r["net_pct"]
+            ret_color = "#0D6E4C" if net_v > 0 else ("#A61C1C" if net_v < 0 else "#525252")
+            recap_rows_html.append(
+                "<tr>"
+                f"<td style='padding:9px 0;border-bottom:1px solid #E5E5E5;'>"
+                f"<span style='font-family:{font_display};font-size:13px;font-weight:700;color:#0A0A0A;'>{r['ticker']}</span>"
+                f"<div style='font-size:11px;color:#737373;'>{r['strategy']}</div></td>"
+                f"<td style='padding:9px 8px;border-bottom:1px solid #E5E5E5;text-align:right;font-family:{font_mono};font-size:12px;color:#666666;'>{r['entry']:,.0f}</td>"
+                f"<td style='padding:9px 8px;border-bottom:1px solid #E5E5E5;text-align:right;font-family:{font_mono};font-size:12px;color:#0A0A0A;'>{r['exit_open']:,.0f}</td>"
+                f"<td style='padding:9px 0;border-bottom:1px solid #E5E5E5;text-align:right;font-family:{font_mono};font-size:12px;font-weight:600;color:{ret_color};'>{net_v:+.2f}%</td>"
+                "</tr>"
+            )
+        avg_n = recent_recap["avg_net"]
+        avg_color = "#0D6E4C" if avg_n >= 0 else "#A61C1C"
+        recap_section = f"""
+        <div style="padding:32px 0 0 0;">
+          <table style="width:100%;border-collapse:collapse;border-bottom:2px solid #0A0A0A;">
+            <tr>
+              <td style="padding-bottom:8px;font-family:{font_mono};font-size:11px;font-weight:600;letter-spacing:0.1em;color:#0A0A0A;text-transform:uppercase;">04 &mdash; Realisasi Terakhir</td>
+              <td style="padding-bottom:8px;text-align:right;font-family:{font_mono};font-size:11px;color:{avg_color};font-weight:600;">{recent_recap['wins']}/{recent_recap['total']} Profit &middot; {avg_n:+.2f}% bersih</td>
+            </tr>
+          </table>
+          <table style="width:100%;border-collapse:collapse;">
+            <thead>
+              <tr style="border-bottom:1px solid #D4D4D4;">
+                <th style="padding:8px 0;text-align:left;font-family:{font_mono};font-size:10px;font-weight:500;color:#737373;text-transform:uppercase;">Emiten</th>
+                <th style="padding:8px 8px;text-align:right;font-family:{font_mono};font-size:10px;font-weight:500;color:#737373;text-transform:uppercase;">Close</th>
+                <th style="padding:8px 8px;text-align:right;font-family:{font_mono};font-size:10px;font-weight:500;color:#737373;text-transform:uppercase;">Open</th>
+                <th style="padding:8px 0;text-align:right;font-family:{font_mono};font-size:10px;font-weight:500;color:#737373;text-transform:uppercase;">Net (-0,6%)</th>
+              </tr>
+            </thead>
+            <tbody>{"".join(recap_rows_html)}</tbody>
+          </table>
+        </div>
+        """
+
+    if is_primary:
+        status_txt, status_col = "KONDUSIF", "#0D6E4C"
+        title_txt = "Sinyal Penutupan Bursa"
+        footer_note = "Dikirim ke Kotak Masuk Utama karena kondisi pasar kondusif dan sinyal terkonfirmasi lintas strategi. Bukan nasihat keuangan."
+    else:
+        status_txt, status_col = "KONSERVATIF / ARSIP", "#666666"
+        title_txt = "Ringkasan Penutupan"
+        footer_note = "Disimpan otomatis ke folder IDX Arsip tanpa notifikasi karena kondisi pasar konservatif atau kandidat utama terbatas."
+
+    return f"""
+    <style>
+      @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap');
+    </style>
+    <div style="font-family:{font_body};background:#FFFFFF;color:#0A0A0A;padding:32px 20px;-webkit-font-smoothing:antialiased;">
+      <div style="max-width:600px;margin:0 auto;border-top:3px solid #0A0A0A;padding-top:20px;">
+
+        <!-- Swiss Typographic Masthead -->
+        <table style="width:100%;border-collapse:collapse;">
+          <tr>
+            <td style="vertical-align:top;">
+              <div style="font-family:{font_mono};font-size:10px;letter-spacing:0.14em;color:#737373;text-transform:uppercase;">IDX Overnight Desk Brief</div>
+              <div style="font-family:{font_display};font-size:28px;font-weight:700;color:#0A0A0A;letter-spacing:-0.03em;line-height:1.15;margin-top:6px;">{title_txt}</div>
+            </td>
+            <td style="text-align:right;vertical-align:top;white-space:nowrap;">
+              <div style="font-family:{font_mono};font-size:11px;font-weight:600;letter-spacing:0.08em;color:{status_col};">{status_txt}</div>
+              <div style="font-family:{font_mono};font-size:11px;color:#8A8A8A;margin-top:4px;">{scan_date} &middot; 16:30 WITA</div>
+            </td>
+          </tr>
+        </table>
+
+        <!-- Flat Horizontal Metric Rule -->
+        <table style="width:100%;border-collapse:collapse;margin-top:22px;border-top:1px solid #0A0A0A;border-bottom:1px solid #E5E5E5;">
+          <tr>
+            <td style="padding:12px 0;width:36%;">
+              <div style="font-family:{font_mono};font-size:10px;color:#737373;text-transform:uppercase;letter-spacing:0.08em;">IHSG</div>
+              <div style="font-family:{font_mono};font-size:15px;font-weight:600;color:#0A0A0A;margin-top:3px;">{ihsg_now:,.1f} <span style="font-size:11px;color:{ihsg_delta_color};">{ihsg_vs_ma:+.1f}%</span></div>
+            </td>
+            <td style="padding:12px 0;width:32%;">
+              <div style="font-family:{font_mono};font-size:10px;color:#737373;text-transform:uppercase;letter-spacing:0.08em;">Global</div>
+              <div style="font-family:{font_mono};font-size:15px;font-weight:600;color:{gro_color};margin-top:3px;">{gro_label} <span style="font-size:11px;color:#737373;">({gro:+.1f})</span></div>
+            </td>
+            <td style="padding:12px 0;width:32%;text-align:right;">
+              <div style="font-family:{font_mono};font-size:10px;color:#737373;text-transform:uppercase;letter-spacing:0.08em;">Exit BSJP</div>
+              <div style="font-family:{font_mono};font-size:15px;font-weight:600;color:#0A0A0A;margin-top:3px;">Open 09:00 WIB</div>
+            </td>
+          </tr>
+        </table>
+
+        <!-- 01 Consensus -->
+        {consensus_section}
+
+        <!-- 02 Per-Strategy -->
+        {picks_section}
+
+        <!-- 03 KSEI Swing -->
+        {ksei_section}
+
+        <!-- 04 Latest Recap -->
+        {recap_section}
+
+        <!-- Plain Editorial Execution Note & Footer -->
+        <div style="margin-top:32px;padding-top:16px;border-top:2px solid #0A0A0A;font-size:12px;color:#404040;line-height:1.65;">
+          <strong style="color:#0A0A0A;">Eksekusi:</strong> Akumulasi menjelang penutupan sesi II (15:50&ndash;16:00 WIB), pasang jual di pre-opening esok pagi untuk keluar tepat di pembukaan 09:00 WIB. Utamakan emiten <strong>Non-ARA</strong> bila antrean ARA terlalu padat.
+        </div>
+        <div style="margin-top:14px;font-size:11px;color:#8A8A8A;line-height:1.5;">
+          {footer_note}
+        </div>
+
+      </div>
+    </div>
+    """
+
+
+def send_alert_email(subject: str, html_body: str, text_body: str, route: str = "PRIMARY", archive_folder: str = "IDX Arsip") -> str:
+    """
+    2-Tier Delivery:
+      - route='PRIMARY': kirim via SMTP ke Kotak Masuk Utama (notifikasi HP aktif).
+      - route='ARCHIVE': simpan langsung via IMAP ke label/folder 'IDX Arsip' (bukan Spam, 0 notifikasi HP).
+    """
+    if not os.path.exists(KEYS_PATH):
+        return "SKIP (keys file not found)"
+    try:
+        keys = json.load(open(KEYS_PATH, encoding="utf-8"))
+        ecfg = keys.get("email")
+        if not ecfg or not ecfg.get("smtp_user") or not ecfg.get("smtp_pass") or not ecfg.get("to_email"):
+            return "SKIP (email belum dikonfigurasi di halodev_keys.json)"
+        msg = MIMEMultipart("alternative")
+        msg["Subject"] = subject
+        msg["From"] = ecfg.get("from_email") or ecfg["smtp_user"]
+        msg["To"] = ecfg["to_email"]
+        msg["Date"] = formatdate(localtime=True)
+        msg["Message-ID"] = make_msgid(domain="idx-overnight.local")
+        msg.attach(MIMEText(text_body, "plain", "utf-8"))
+        msg.attach(MIMEText(html_body, "html", "utf-8"))
+
+        if route.upper() == "ARCHIVE":
+            imap_host = ecfg.get("imap_host", "imap.gmail.com")
+            imap_port = int(ecfg.get("imap_port", 993))
+            folder = ecfg.get("archive_folder", archive_folder)
+            mailbox = f'"{folder}"'
+            with imaplib.IMAP4_SSL(imap_host, imap_port, timeout=20) as imap:
+                imap.login(ecfg["smtp_user"], ecfg["smtp_pass"])
+                # Buat label/folder jika belum ada (aman jika sudah ada)
+                imap.create(mailbox)
+                imap.append(mailbox, "", imaplib.Time2Internaldate(time.time()), msg.as_bytes())
+            return f"ARCHIVED SILENTLY (IMAP) -> [{folder}]"
+
+        host = ecfg.get("smtp_host", "smtp.gmail.com")
+        port = int(ecfg.get("smtp_port", 465))
+        if port == 465:
+            with smtplib.SMTP_SSL(host, port, timeout=20) as srv:
+                srv.login(ecfg["smtp_user"], ecfg["smtp_pass"])
+                srv.sendmail(msg["From"], [ecfg["to_email"]], msg.as_string())
+        else:
+            with smtplib.SMTP(host, port, timeout=20) as srv:
+                srv.starttls()
+                srv.login(ecfg["smtp_user"], ecfg["smtp_pass"])
+                srv.sendmail(msg["From"], [ecfg["to_email"]], msg.as_string())
+        return f"SENT PRIMARY (SMTP) -> {ecfg['to_email']}"
+    except Exception as e:
+        return f"ERROR ({type(e).__name__}: {e})"
 
 
 def load_live_stats() -> dict:
@@ -247,6 +803,12 @@ def run_screener(max_stocks: int = 160):
             if r:
                 cands.append(r)
 
+    # Pastikan scan_date mengikuti tanggal candle aktual terbanyak dari data bursa (anti salah hari)
+    if cands:
+        from collections import Counter
+        modal_bar_date = Counter(f.get("bar_date", scan_date) for _, f in cands).most_common(1)[0][0]
+        scan_date = modal_bar_date
+
     live_stats = load_live_stats()
     methods = build_methods()
     picks_out = {}
@@ -266,8 +828,8 @@ def run_screener(max_stocks: int = 160):
                 "ibs_pct": round(f["ibs"], 1), "rvol": round(f["rvol"], 2),
                 "turnover_b": round(f["tb"], 1), "fillable": f["fill"],
             })
-            # Save Top 2 picks to DB for next-day live evaluation (Rank 1 & 2)
-            if rank <= 2:
+            # Save Top 3 picks to DB for next-day live evaluation (Rank 1, 2, 3)
+            if rank <= 3:
                 con.execute("""
                     INSERT OR REPLACE INTO bsjp_method_picks
                     (scan_date, method_name, tier, rank, ticker, entry_close, chg_pct, gap_pct, ibs_pct, rvol, turnover_b, regime_open, exit_horizon, status)
@@ -355,7 +917,28 @@ def run_screener(max_stocks: int = 160):
         pks = picks_out[name]["picks"]
         pstr = ", ".join(f"{p['ticker']}@{p['entry']:.0f} ({p['chg_pct']:+.1f}%)" for p in pks[:2]) or picks_out[name]["status"]
         print(f"  - {name}: {pstr}")
-    print(f"Saved DB: quant_100.db | MD: {md_path}")
+    # 4. 2-Tier Email Delivery + Integrasi Institusi KSEI:
+    #    - High-Conviction -> SMTP Kotak Masuk Utama (notifikasi HP aktif)
+    #    - Kurang Kondusif / Cash -> IMAP langsung ke label 'IDX Arsip' (bukan Spam, 0 notifikasi HP)
+    recent_recap = load_latest_evaluated_recap()
+    ksei_asof, ksei_map = load_ksei_inst_delta()
+    ksei_swing = build_ksei_swing_picks(cands, ksei_map, limit=3)
+    send_ok, send_reason = should_send_email(regime_open, picks_out)
+    html_body = build_email_html(
+        scan_date, regime_badge, ihsg_now, ihsg_sma20, global_risk_on,
+        methods, picks_out, live_stats, is_primary=send_ok, recent_recap=recent_recap,
+        ksei_asof=ksei_asof, ksei_map=ksei_map, ksei_swing=ksei_swing,
+    )
+    if send_ok:
+        subj = f"IDX Overnight Brief — {scan_date} | Pasar Kondusif & Sinyal Terkonfirmasi"
+        text_body = f"IDX Overnight Brief ({scan_date})\nStatus Pasar: Kondusif | IHSG {ihsg_now:,.1f} vs MA20 {ihsg_sma20:,.1f} | Sentimen Global {global_risk_on:+.1f}\nRencana Exit: Pembukaan 09:00 WIB."
+        email_status = send_alert_email(subj, html_body, text_body, route="PRIMARY")
+    else:
+        subj = f"IDX Overnight Brief — {scan_date} | Mode Konservatif / Cash"
+        text_body = f"IDX Overnight Brief ({scan_date}) [Arsip]\nStatus Pasar: Konservatif ({send_reason}) | IHSG {ihsg_now:,.1f} vs MA20 {ihsg_sma20:,.1f} | Sentimen Global {global_risk_on:+.1f}."
+        email_status = send_alert_email(subj, html_body, text_body, route="ARCHIVE", archive_folder="IDX Arsip")
+
+    print(f"Saved DB: quant_100.db | MD: {md_path} | Email: {email_status}")
 
 
 def run_evaluate():
