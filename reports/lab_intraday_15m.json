@@ -1,0 +1,48 @@
+{
+  "exp_id": "lab_intraday_15m",
+  "name": "Lab Intraday 15m (Sesi 1 vs Sesi 2)",
+  "timeframe": "15m Intraday",
+  "period": "Last 1 Month",
+  "summary": {
+    "valid_stocks": 45,
+    "best": "INTRA_S2_VWAP_Reclaim_TP0.8"
+  },
+  "rows": [
+    {
+      "strategy_name": "INTRA_S2_VWAP_Reclaim_TP0.8",
+      "trades": 235,
+      "win_rate": 71.5,
+      "high_1pct_wr": 71.5,
+      "open_wr": 0.0,
+      "close_wr": 0.0,
+      "avg_ret_pct": 0.31,
+      "cum_ret_pct": 73.58,
+      "profit_factor": 2.35,
+      "max_dd_pct": 6.88
+    },
+    {
+      "strategy_name": "INTRA_S1_GapUpHold30m_TP1",
+      "trades": 149,
+      "win_rate": 69.8,
+      "high_1pct_wr": 69.8,
+      "open_wr": 0.0,
+      "close_wr": 0.0,
+      "avg_ret_pct": 0.13,
+      "cum_ret_pct": 19.43,
+      "profit_factor": 1.23,
+      "max_dd_pct": 18.76
+    },
+    {
+      "strategy_name": "INTRA_S1_ORB30m_TP1",
+      "trades": 237,
+      "win_rate": 61.2,
+      "high_1pct_wr": 61.2,
+      "open_wr": 0.0,
+      "close_wr": 0.0,
+      "avg_ret_pct": 0.02,
+      "cum_ret_pct": 4.45,
+      "profit_factor": 1.03,
+      "max_dd_pct": 15.4
+    }
+  ]
+}

@@ -87,6 +87,40 @@ def init_db():
             summary_text TEXT
         )
     """)
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS lab_experiments (
+            exp_id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            timeframe TEXT NOT NULL,
+            period TEXT NOT NULL,
+            universe_size INTEGER DEFAULT 0,
+            trading_days INTEGER DEFAULT 0,
+            created_at TEXT NOT NULL,
+            summary_json TEXT,
+            md_path TEXT,
+            json_path TEXT
+        )
+    """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS lab_method_metrics (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            exp_id TEXT NOT NULL,
+            strategy_name TEXT NOT NULL,
+            trades INTEGER DEFAULT 0,
+            win_rate REAL DEFAULT 0,
+            high_1pct_wr REAL DEFAULT 0,
+            open_wr REAL DEFAULT 0,
+            close_wr REAL DEFAULT 0,
+            avg_ret_pct REAL DEFAULT 0,
+            cum_ret_pct REAL DEFAULT 0,
+            profit_factor REAL DEFAULT 0,
+            max_dd_pct REAL DEFAULT 0,
+            extra_json TEXT,
+            UNIQUE(exp_id, strategy_name)
+        )
+    """)
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_lab_metrics_exp ON lab_method_metrics(exp_id)")
     con.commit()
     con.close()
 
@@ -258,6 +292,79 @@ def get_adaptive_weights(slot: str) -> dict:
         else:
             weights[row["method_id"]] = 0.6
     return weights
+
+
+def save_lab_experiment(
+    exp_id: str,
+    name: str,
+    timeframe: str,
+    period: str,
+    universe_size: int,
+    trading_days: int,
+    metrics_rows: list,
+    summary: dict,
+    md_content: str,
+    json_path: str = "",
+    md_filename: str = "",
+) -> str:
+    """Simpan hasil eksperimen/backtest ke SQLite (quant_100.db) sekaligus ke file .md di reports/."""
+    reports_dir = os.path.join(ENGINE_DIR, "reports")
+    os.makedirs(reports_dir, exist_ok=True)
+    if not md_filename:
+        md_filename = f"{exp_id}.md"
+    md_path = os.path.join(reports_dir, md_filename)
+    with open(md_path, "w", encoding="utf-8") as f:
+        f.write(md_content)
+
+    con = get_conn()
+    cur = con.cursor()
+    cur.execute(
+        """
+        INSERT OR REPLACE INTO lab_experiments
+        (exp_id, name, timeframe, period, universe_size, trading_days, created_at, summary_json, md_path, json_path)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            exp_id,
+            name,
+            timeframe,
+            period,
+            int(universe_size),
+            int(trading_days),
+            now_wita_str(),
+            json.dumps(summary, ensure_ascii=False),
+            md_path,
+            json_path or "",
+        ),
+    )
+    cur.execute("DELETE FROM lab_method_metrics WHERE exp_id=?", (exp_id,))
+    cur.executemany(
+        """
+        INSERT INTO lab_method_metrics
+        (exp_id, strategy_name, trades, win_rate, high_1pct_wr, open_wr, close_wr, avg_ret_pct, cum_ret_pct, profit_factor, max_dd_pct, extra_json)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        [
+            (
+                exp_id,
+                m["strategy_name"],
+                int(m.get("trades", 0)),
+                float(m.get("win_rate", 0.0)),
+                float(m.get("high_1pct_wr", 0.0)),
+                float(m.get("open_wr", 0.0)),
+                float(m.get("close_wr", 0.0)),
+                float(m.get("avg_ret_pct", 0.0)),
+                float(m.get("cum_ret_pct", 0.0)),
+                float(m.get("profit_factor", 0.0)),
+                float(m.get("max_dd_pct", 0.0)),
+                json.dumps(m.get("extra", {}), ensure_ascii=False),
+            )
+            for m in metrics_rows
+        ],
+    )
+    con.commit()
+    con.close()
+    return md_path
 
 
 init_db()

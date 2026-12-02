@@ -1,0 +1,48 @@
+{
+  "exp_id": "lab_weekly_1w",
+  "name": "Lab Weekly 1W (2 Tahun 2025\u20132026)",
+  "timeframe": "1W Weekly",
+  "period": "2025 -> 2026 (2Y)",
+  "summary": {
+    "valid_stocks": 77,
+    "best": "WEEKLY_10W_Breakout_TP3"
+  },
+  "rows": [
+    {
+      "strategy_name": "WEEKLY_10W_Breakout_TP3",
+      "trades": 445,
+      "win_rate": 70.8,
+      "high_1pct_wr": 70.8,
+      "open_wr": 0.0,
+      "close_wr": 0.0,
+      "avg_ret_pct": 1.03,
+      "cum_ret_pct": 456.3,
+      "profit_factor": 1.97,
+      "max_dd_pct": 18.55
+    },
+    {
+      "strategy_name": "WEEKLY_Momentum_TP3",
+      "trades": 1045,
+      "win_rate": 70.1,
+      "high_1pct_wr": 70.1,
+      "open_wr": 0.0,
+      "close_wr": 0.0,
+      "avg_ret_pct": 0.92,
+      "cum_ret_pct": 959.5,
+      "profit_factor": 1.81,
+      "max_dd_pct": 25.05
+    },
+    {
+      "strategy_name": "WEEKLY_RSI2_Uptrend_TP3",
+      "trades": 139,
+      "win_rate": 65.5,
+      "high_1pct_wr": 65.5,
+      "open_wr": 0.0,
+      "close_wr": 0.0,
+      "avg_ret_pct": 0.48,
+      "cum_ret_pct": 66.37,
+      "profit_factor": 1.33,
+      "max_dd_pct": 33.92
+    }
+  ]
+}

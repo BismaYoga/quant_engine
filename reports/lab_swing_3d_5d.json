@@ -1,0 +1,142 @@
+{
+  "exp_id": "lab_swing_3d_5d",
+  "name": "Lab Swing T+3 & T+5 (9 Bulan Penuh Mar\u2013Des 2026)",
+  "timeframe": "1D / Swing T+1..T+5",
+  "period": "2026-03-02 -> 2026-12-02",
+  "summary": {
+    "above_80_count": 0,
+    "best_strategy": "SW08_Hammer_Uptrend_T5_TP2_SL3",
+    "best_wr": 50.0,
+    "best_pf": 1.94
+  },
+  "rows": [
+    {
+      "strategy_name": "SW08_Hammer_Uptrend_T5_TP2_SL3",
+      "trades": 312,
+      "win_rate": 50.0,
+      "high_1pct_wr": 59.3,
+      "open_wr": 34.3,
+      "close_wr": 41.3,
+      "avg_ret_pct": 0.38,
+      "cum_ret_pct": 72.74,
+      "profit_factor": 1.5,
+      "max_dd_pct": 28.8,
+      "extra": {
+        "days_active": 158,
+        "avg_high": 4.07
+      }
+    },
+    {
+      "strategy_name": "SW04_3Red_Support_T5_TP2_SL3",
+      "trades": 226,
+      "win_rate": 48.7,
+      "high_1pct_wr": 75.7,
+      "open_wr": 36.7,
+      "close_wr": 43.4,
+      "avg_ret_pct": -0.42,
+      "cum_ret_pct": -53.77,
+      "profit_factor": 0.63,
+      "max_dd_pct": 67.38,
+      "extra": {
+        "days_active": 127,
+        "avg_high": 2.93
+      }
+    },
+    {
+      "strategy_name": "SW03_RSI2_lt10_SMA50_T5_TP3_SL4",
+      "trades": 66,
+      "win_rate": 48.5,
+      "high_1pct_wr": 65.2,
+      "open_wr": 40.9,
+      "close_wr": 40.9,
+      "avg_ret_pct": -0.24,
+      "cum_ret_pct": -9.54,
+      "profit_factor": 0.82,
+      "max_dd_pct": 32.77,
+      "extra": {
+        "days_active": 40,
+        "avg_high": 2.47
+      }
+    },
+    {
+      "strategy_name": "SW05_GapHold_T3_TP2_SL3",
+      "trades": 320,
+      "win_rate": 48.4,
+      "high_1pct_wr": 75.9,
+      "open_wr": 53.8,
+      "close_wr": 35.9,
+      "avg_ret_pct": 0.93,
+      "cum_ret_pct": 149.27,
+      "profit_factor": 1.94,
+      "max_dd_pct": 24.08,
+      "extra": {
+        "days_active": 160,
+        "avg_high": 7.02
+      }
+    },
+    {
+      "strategy_name": "SW02_RSI2_lt10_SMA50_T5_TP2_SL3",
+      "trades": 210,
+      "win_rate": 42.9,
+      "high_1pct_wr": 68.1,
+      "open_wr": 33.3,
+      "close_wr": 40.5,
+      "avg_ret_pct": -0.73,
+      "cum_ret_pct": -89.39,
+      "profit_factor": 0.43,
+      "max_dd_pct": 93.39,
+      "extra": {
+        "days_active": 119,
+        "avg_high": 2.62
+      }
+    },
+    {
+      "strategy_name": "SW01_RSI2_lt10_SMA50_T3_TP2_SL3",
+      "trades": 210,
+      "win_rate": 41.4,
+      "high_1pct_wr": 68.1,
+      "open_wr": 33.3,
+      "close_wr": 40.5,
+      "avg_ret_pct": -0.7,
+      "cum_ret_pct": -85.32,
+      "profit_factor": 0.44,
+      "max_dd_pct": 91.62,
+      "extra": {
+        "days_active": 119,
+        "avg_high": 2.62
+      }
+    },
+    {
+      "strategy_name": "SW06_GapHold_T5_TP3_SL4",
+      "trades": 112,
+      "win_rate": 40.2,
+      "high_1pct_wr": 79.5,
+      "open_wr": 53.6,
+      "close_wr": 26.8,
+      "avg_ret_pct": 0.21,
+      "cum_ret_pct": 11.95,
+      "profit_factor": 1.14,
+      "max_dd_pct": 22.12,
+      "extra": {
+        "days_active": 56,
+        "avg_high": 9.3
+      }
+    },
+    {
+      "strategy_name": "SW07_Breakout20D_T5_TP3_SL3",
+      "trades": 112,
+      "win_rate": 29.5,
+      "high_1pct_wr": 75.9,
+      "open_wr": 50.9,
+      "close_wr": 27.7,
+      "avg_ret_pct": -0.36,
+      "cum_ret_pct": -20.37,
+      "profit_factor": 0.75,
+      "max_dd_pct": 33.67,
+      "extra": {
+        "days_active": 56,
+        "avg_high": 8.21
+      }
+    }
+  ]
+}

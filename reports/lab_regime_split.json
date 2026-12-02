@@ -1,0 +1,316 @@
+{
+  "exp_id": "lab_regime_split",
+  "name": "Lab Regime Bull/Sideways/Bear (9 Bulan)",
+  "timeframe": "1D Regime Gate",
+  "period": "2026-03-01 -> 2026-12-02",
+  "summary": {
+    "best": "S07_HighATR_Momentum_Top2_TP1.5_GATED",
+    "best_wr": 76.8
+  },
+  "rows": [
+    {
+      "strategy_name": "S07_HighATR_Momentum_Top2_TP1.5_GATED",
+      "trades": 112,
+      "win_rate": 76.8,
+      "high_1pct_wr": 78.6,
+      "open_wr": 63.4,
+      "close_wr": 31.2,
+      "avg_ret_pct": 3.09,
+      "cum_ret_pct": 172.98,
+      "profit_factor": 7.93,
+      "max_dd_pct": 6.09,
+      "extra": {
+        "days_active": 56,
+        "avg_high": 11.17
+      }
+    },
+    {
+      "strategy_name": "S01_GapUpHold_Top2_TP1",
+      "trades": 320,
+      "win_rate": 76.2,
+      "high_1pct_wr": 75.9,
+      "open_wr": 53.8,
+      "close_wr": 35.9,
+      "avg_ret_pct": 1.87,
+      "cum_ret_pct": 299.27,
+      "profit_factor": 5.77,
+      "max_dd_pct": 5.5,
+      "extra": {
+        "days_active": 160,
+        "avg_high": 7.02
+      }
+    },
+    {
+      "strategy_name": "S10_UltraLiquid_GapHold_Top1_TP1",
+      "trades": 154,
+      "win_rate": 76.0,
+      "high_1pct_wr": 76.0,
+      "open_wr": 49.4,
+      "close_wr": 23.4,
+      "avg_ret_pct": 1.75,
+      "cum_ret_pct": 269.48,
+      "profit_factor": 3.51,
+      "max_dd_pct": 11.0,
+      "extra": {
+        "days_active": 154,
+        "avg_high": 9.34
+      }
+    },
+    {
+      "strategy_name": "S02_GapUpHold_Regime_Top2_TP1.5",
+      "trades": 112,
+      "win_rate": 75.9,
+      "high_1pct_wr": 79.5,
+      "open_wr": 53.6,
+      "close_wr": 26.8,
+      "avg_ret_pct": 2.06,
+      "cum_ret_pct": 115.59,
+      "profit_factor": 5.01,
+      "max_dd_pct": 5.8,
+      "extra": {
+        "days_active": 56,
+        "avg_high": 9.3
+      }
+    },
+    {
+      "strategy_name": "S07_HighATR_Momentum_Top2_TP1.5",
+      "trades": 306,
+      "win_rate": 75.8,
+      "high_1pct_wr": 78.4,
+      "open_wr": 55.6,
+      "close_wr": 35.0,
+      "avg_ret_pct": 3.05,
+      "cum_ret_pct": 478.95,
+      "profit_factor": 8.79,
+      "max_dd_pct": 6.09,
+      "extra": {
+        "days_active": 155,
+        "avg_high": 11.17
+      }
+    },
+    {
+      "strategy_name": "S01_GapUpHold_Top2_TP1_GATED",
+      "trades": 112,
+      "win_rate": 73.2,
+      "high_1pct_wr": 72.3,
+      "open_wr": 53.6,
+      "close_wr": 30.4,
+      "avg_ret_pct": 1.2,
+      "cum_ret_pct": 67.3,
+      "profit_factor": 3.4,
+      "max_dd_pct": 8.96,
+      "extra": {
+        "days_active": 56,
+        "avg_high": 5.38
+      }
+    },
+    {
+      "strategy_name": "S10_UltraLiquid_GapHold_Top1_TP1_GATED",
+      "trades": 56,
+      "win_rate": 71.4,
+      "high_1pct_wr": 71.4,
+      "open_wr": 48.2,
+      "close_wr": 14.3,
+      "avg_ret_pct": 1.34,
+      "cum_ret_pct": 74.82,
+      "profit_factor": 2.54,
+      "max_dd_pct": 14.94,
+      "extra": {
+        "days_active": 56,
+        "avg_high": 8.24
+      }
+    },
+    {
+      "strategy_name": "S03_MultiPillar4_Top2_TP1.5",
+      "trades": 110,
+      "win_rate": 70.9,
+      "high_1pct_wr": 73.6,
+      "open_wr": 53.6,
+      "close_wr": 36.4,
+      "avg_ret_pct": 1.56,
+      "cum_ret_pct": 87.16,
+      "profit_factor": 5.02,
+      "max_dd_pct": 3.79,
+      "extra": {
+        "days_active": 56,
+        "avg_high": 7.53
+      }
+    },
+    {
+      "strategy_name": "S06_3RedDays_Support_T3_TP1.5_GATED",
+      "trades": 68,
+      "win_rate": 64.7,
+      "high_1pct_wr": 83.8,
+      "open_wr": 51.5,
+      "close_wr": 54.4,
+      "avg_ret_pct": -0.07,
+      "cum_ret_pct": -3.7,
+      "profit_factor": 0.92,
+      "max_dd_pct": 12.74,
+      "extra": {
+        "days_active": 43,
+        "avg_high": 3.26
+      }
+    },
+    {
+      "strategy_name": "S11_ConnorsRSI2_T5_TP2_GATED",
+      "trades": 66,
+      "win_rate": 63.6,
+      "high_1pct_wr": 65.2,
+      "open_wr": 40.9,
+      "close_wr": 40.9,
+      "avg_ret_pct": 0.02,
+      "cum_ret_pct": -3.23,
+      "profit_factor": 0.93,
+      "max_dd_pct": 24.43,
+      "extra": {
+        "days_active": 40,
+        "avg_high": 2.47
+      }
+    },
+    {
+      "strategy_name": "S04_ConnorsRSI2_Uptrend_T3_TP1.5_GATED",
+      "trades": 72,
+      "win_rate": 58.3,
+      "high_1pct_wr": 68.1,
+      "open_wr": 43.1,
+      "close_wr": 44.4,
+      "avg_ret_pct": -0.18,
+      "cum_ret_pct": -8.93,
+      "profit_factor": 0.77,
+      "max_dd_pct": 20.86,
+      "extra": {
+        "days_active": 41,
+        "avg_high": 2.85
+      }
+    },
+    {
+      "strategy_name": "S06_3RedDays_Support_T3_TP1.5",
+      "trades": 198,
+      "win_rate": 57.6,
+      "high_1pct_wr": 77.8,
+      "open_wr": 38.9,
+      "close_wr": 42.9,
+      "avg_ret_pct": -0.55,
+      "cum_ret_pct": -57.54,
+      "profit_factor": 0.6,
+      "max_dd_pct": 68.08,
+      "extra": {
+        "days_active": 114,
+        "avg_high": 3.12
+      }
+    },
+    {
+      "strategy_name": "S08_HammerReversal_T3_TP2_GATED",
+      "trades": 112,
+      "win_rate": 54.5,
+      "high_1pct_wr": 63.4,
+      "open_wr": 37.5,
+      "close_wr": 39.3,
+      "avg_ret_pct": 0.4,
+      "cum_ret_pct": 22.23,
+      "profit_factor": 1.38,
+      "max_dd_pct": 24.97,
+      "extra": {
+        "days_active": 56,
+        "avg_high": 4.2
+      }
+    },
+    {
+      "strategy_name": "S11_ConnorsRSI2_T5_TP2",
+      "trades": 210,
+      "win_rate": 53.8,
+      "high_1pct_wr": 68.1,
+      "open_wr": 33.3,
+      "close_wr": 40.5,
+      "avg_ret_pct": -0.93,
+      "cum_ret_pct": -118.92,
+      "profit_factor": 0.43,
+      "max_dd_pct": 124.71,
+      "extra": {
+        "days_active": 119,
+        "avg_high": 2.62
+      }
+    },
+    {
+      "strategy_name": "S05_ConnorsRSI2_Regime_T3_TP2",
+      "trades": 66,
+      "win_rate": 53.0,
+      "high_1pct_wr": 65.2,
+      "open_wr": 40.9,
+      "close_wr": 40.9,
+      "avg_ret_pct": -0.13,
+      "cum_ret_pct": -8.38,
+      "profit_factor": 0.8,
+      "max_dd_pct": 26.9,
+      "extra": {
+        "days_active": 40,
+        "avg_high": 2.47
+      }
+    },
+    {
+      "strategy_name": "S04_ConnorsRSI2_Uptrend_T3_TP1.5",
+      "trades": 224,
+      "win_rate": 50.4,
+      "high_1pct_wr": 69.2,
+      "open_wr": 35.3,
+      "close_wr": 41.1,
+      "avg_ret_pct": -0.9,
+      "cum_ret_pct": -115.1,
+      "profit_factor": 0.37,
+      "max_dd_pct": 121.81,
+      "extra": {
+        "days_active": 124,
+        "avg_high": 2.67
+      }
+    },
+    {
+      "strategy_name": "S08_HammerReversal_T3_TP2",
+      "trades": 312,
+      "win_rate": 50.0,
+      "high_1pct_wr": 60.3,
+      "open_wr": 34.6,
+      "close_wr": 41.3,
+      "avg_ret_pct": 0.14,
+      "cum_ret_pct": 38.09,
+      "profit_factor": 1.2,
+      "max_dd_pct": 40.19,
+      "extra": {
+        "days_active": 158,
+        "avg_high": 4.17
+      }
+    },
+    {
+      "strategy_name": "S09_Breakout20D_VolSurge_T3_TP2",
+      "trades": 110,
+      "win_rate": 47.3,
+      "high_1pct_wr": 79.1,
+      "open_wr": 57.3,
+      "close_wr": 31.8,
+      "avg_ret_pct": 0.34,
+      "cum_ret_pct": 18.52,
+      "profit_factor": 1.27,
+      "max_dd_pct": 18.23,
+      "extra": {
+        "days_active": 55,
+        "avg_high": 9.6
+      }
+    },
+    {
+      "strategy_name": "S12_Baseline_CloseOnly_Top2",
+      "trades": 112,
+      "win_rate": 38.4,
+      "high_1pct_wr": 74.1,
+      "open_wr": 53.6,
+      "close_wr": 38.4,
+      "avg_ret_pct": -0.25,
+      "cum_ret_pct": -14.17,
+      "profit_factor": 0.9,
+      "max_dd_pct": 51.65,
+      "extra": {
+        "days_active": 56,
+        "avg_high": 7.54
+      }
+    }
+  ]
+}
