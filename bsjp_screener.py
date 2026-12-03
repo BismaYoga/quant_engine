@@ -50,6 +50,7 @@ if ENGINE_DIR not in sys.path:
 import db
 import macro as macro_mod
 import methods_100 as m100
+import antigorengan as ag
 
 WITA = timezone(timedelta(hours=8))
 FEE_PCT = 0.60
@@ -115,19 +116,22 @@ def init_tables():
 
 
 def is_fca_call_auction(tk: str) -> bool:
-    """Auto-deteksi saham Papan Pemantauan Khusus ([X] / Full Call Auction BEI) via bar 5-menit."""
+    """Auto-deteksi saham Papan Pemantauan Khusus ([X] / Full Call Auction BEI) via bar 5-menit hari bursa PENUH terakhir."""
     try:
         wib = timezone(timedelta(hours=7))
         res = m100.fetch_yahoo(f"{tk}.JK", "5d", "5m")
         bars, _ = m100.parse_bars(res)
         if not bars:
             return False
-        last_day = datetime.fromtimestamp(bars[-1]["t"], wib).strftime("%Y-%m-%d")
-        times = [
-            datetime.fromtimestamp(b["t"], wib).strftime("%H:%M")
-            for b in bars
-            if datetime.fromtimestamp(b["t"], wib).strftime("%Y-%m-%d") == last_day and float(b["v"]) > 0
-        ]
+        by_day = {}
+        for b in bars:
+            dt = datetime.fromtimestamp(b["t"], wib)
+            by_day.setdefault(dt.strftime("%Y-%m-%d"), []).append((dt.strftime("%H:%M"), float(b["v"])))
+        days = sorted(by_day.keys())
+        target_day = days[-1]
+        if max(t for t, _ in by_day[target_day]) < "15:00" and len(days) >= 2:
+            target_day = days[-2]
+        times = [t for t, v in by_day[target_day] if v > 0]
         if not times:
             return True
         has_early_cont = any(t in times for t in ("09:05", "09:10", "09:15", "09:20", "09:25"))
@@ -241,10 +245,12 @@ def fetch_stock_features(tk: str):
     rvol = float(last["v"]) / max(1.0, avg_v20)
     closes = [float(b["c"]) for b in bars]
     sma20 = sum(closes[-20:]) / min(20, len(closes))
+    prev_sma20 = sum(closes[-21:-1]) / min(20, max(1, len(closes) - 1))
     sma50 = sum(closes[-50:]) / 50.0
     sma200 = sum(closes[-200:]) / min(200, len(closes))
     h200 = max(float(b["h"]) for b in bars[-min(201, len(bars)):-1])
     ret20 = (c - closes[-21]) / max(1e-6, closes[-21]) * 100.0
+    ret20_prev = (pc - closes[-22]) / max(1e-6, closes[-22]) * 100.0 if len(closes) >= 22 else ret20
     mfv_sum = 0.0
     vol_sum = 0.0
     for b in bars[-20:]:
@@ -255,9 +261,10 @@ def fetch_stock_features(tk: str):
     cmf20 = mfv_sum / max(1.0, vol_sum)
     bar_date = last.get("date") or datetime.fromtimestamp(last["t"], WITA).strftime("%Y-%m-%d")
     return tk, {
-        "c": c, "o": o, "h": h, "l": l, "chg": chg, "gap": gap, "hold": hold,
+        "c": c, "prev_c": pc, "o": o, "h": h, "l": l, "chg": chg, "gap": gap, "hold": hold,
         "ibs": ibs, "rvol": rvol, "tb": tb, "fill": is_fillable_non_ara(c, chg),
-        "cmf20": cmf20, "sma20": sma20, "sma50": sma50, "sma200": sma200, "h200": h200, "ret20": ret20,
+        "cmf20": cmf20, "sma20": sma20, "prev_sma20": prev_sma20, "sma50": sma50, "sma200": sma200,
+        "h200": h200, "ret20": ret20, "ret20_prev": ret20_prev,
         "bar_date": bar_date,
     }
 
@@ -837,17 +844,35 @@ def run_screener(max_stocks: int = 160):
     con = db.get_conn()
 
     fca_cache = {}
+    news_cache = {}
+    blocked_trend_tks = set()
+    blocked_news_log = {}
     for name, tier, bt_wr, bt_note, is_gated, horizon, ffn, rfn in methods:
         if is_gated and not regime_open:
             picks_out[name] = {"tier": tier, "status": "CASH (Regime Gate CLOSED)", "bt_note": bt_note, "horizon": horizon, "picks": []}
             continue
-        hits = [x for x in cands if ffn(x[1], regime_open)]
+        raw_hits = [x for x in cands if ffn(x[1], regime_open)]
+        # Lapis 1 Anti-Gorengan: wajib struktur tren sehat (Close > SMA20 & SMA20 > SMA50) untuk BSJP
+        hits = []
+        for tk, f in raw_hits:
+            if horizon == "OPEN_T1":
+                ok_tr, _ = ag.is_healthy_trend(f, mode="F2_GC")
+                if not ok_tr:
+                    blocked_trend_tks.add(tk)
+                    continue
+            hits.append((tk, f))
         hits.sort(key=lambda x: rfn(x[1]), reverse=True)
         clean_hits = []
-        for tk, f in hits[:10]:
+        for tk, f in hits[:12]:
             if tk not in fca_cache:
                 fca_cache[tk] = is_fca_call_auction(tk)
             if fca_cache[tk]:
+                continue
+            # Lapis 2 Anti-Gorengan: News & UMA/Suspensi Sanity Check
+            if tk not in news_cache:
+                news_cache[tk] = ag.check_news_sanity(tk)
+            if news_cache[tk]["status"] == "BLOCK":
+                blocked_news_log[tk] = news_cache[tk]
                 continue
             clean_hits.append((tk, f))
             if len(clean_hits) >= 3:

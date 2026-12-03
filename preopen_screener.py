@@ -37,6 +37,7 @@ import db
 import bsjp_screener as bs
 import macro as macro_mod
 import methods_100 as m100
+import antigorengan as ag
 
 WIB = timezone(timedelta(hours=7))
 WITA = timezone(timedelta(hours=8))
@@ -95,6 +96,8 @@ PREOPEN_STRATEGIES = [
 def is_fca_call_auction(tk: str) -> bool:
     """
     Auto-deteksi saham Papan Pemantauan Khusus ([X] / Full Call Auction BEI) secara real-time:
+    Gunakan hari bursa PENUH terakhir (jika hari ini belum lewat 15:30 WIB, gunakan hari bursa sebelumnya
+    agar tidak false-positive saat bursa pagi baru berjalan < 1 jam).
     Saham FCA hanya match di 5 sesi lelang (09:55, 10:55, 11:55, 14:55, 16:00 WIB -> <= 10 bar 5m aktif
     dan TIDAK ada transaksi continuous di 09:05-09:25 WIB). Wajib di-skip dari BSJP & Pre-Opening!
     """
@@ -103,12 +106,19 @@ def is_fca_call_auction(tk: str) -> bool:
         bars, _ = m100.parse_bars(res)
         if not bars:
             return False
-        last_day = datetime.fromtimestamp(bars[-1]["t"], WIB).strftime("%Y-%m-%d")
-        times = [
-            datetime.fromtimestamp(b["t"], WIB).strftime("%H:%M")
-            for b in bars
-            if datetime.fromtimestamp(b["t"], WIB).strftime("%Y-%m-%d") == last_day and float(b["v"]) > 0
-        ]
+        by_day = {}
+        for b in bars:
+            dt = datetime.fromtimestamp(b["t"], WIB)
+            d_str = dt.strftime("%Y-%m-%d")
+            t_str = dt.strftime("%H:%M")
+            by_day.setdefault(d_str, []).append((t_str, float(b["v"])))
+        days = sorted(by_day.keys())
+        target_day = days[-1]
+        # Jika hari terakhir belum melewati jam 15:00 WIB dan ada hari sebelumnya, pakai hari penuh sebelumnya
+        last_t = max(t for t, _ in by_day[target_day])
+        if last_t < "15:00" and len(days) >= 2:
+            target_day = days[-2]
+        times = [t for t, v in by_day[target_day] if v > 0]
         if not times:
             return True
         has_early_cont = any(t in times for t in ("09:05", "09:10", "09:15", "09:20", "09:25"))
@@ -127,7 +137,7 @@ def round_bei_tick(price: float) -> int:
 
 
 def extract_features_from_bars(tk: str, bars: list, ksei_map: dict):
-    if len(bars) < 25:
+    if len(bars) < 55:
         return None
     last, prev = bars[-1], bars[-2]
     c, pc = float(last["c"]), float(prev["c"])
@@ -141,6 +151,12 @@ def extract_features_from_bars(tk: str, bars: list, ksei_map: dict):
     ibs = (c - l) / max(1e-6, h - l) * 100.0
     avg_v20 = sum(float(b["v"]) for b in bars[-21:-1]) / 20.0
     rvol = float(last["v"]) / max(1.0, avg_v20)
+
+    closes = [float(b["c"]) for b in bars]
+    sma20 = sum(closes[-20:]) / 20.0
+    prev_sma20 = sum(closes[-21:-1]) / 20.0
+    sma50 = sum(closes[-50:]) / 50.0
+    ret20_prev = (pc - closes[-22]) / max(1e-6, closes[-22]) * 100.0 if len(closes) >= 22 else 0.0
 
     mfv_s, v_s = 0.0, 0.0
     for b in bars[-20:]:
@@ -159,7 +175,8 @@ def extract_features_from_bars(tk: str, bars: list, ksei_map: dict):
     bar_date = last.get("date") or datetime.fromtimestamp(last["t"], WITA).strftime("%Y-%m-%d")
     k_inst = ksei_map.get(tk, {}).get("d_inst", 0.0)
     return tk, {
-        "c": c, "chg": chg, "ibs": ibs, "rvol": rvol, "tb": tb, "cmf20": cmf20,
+        "c": c, "prev_c": pc, "chg": chg, "ibs": ibs, "rvol": rvol, "tb": tb, "cmf20": cmf20,
+        "sma20": sma20, "prev_sma20": prev_sma20, "sma50": sma50, "ret20_prev": ret20_prev,
         "atr14_pct": atr14_pct, "fill": bs.is_fillable_non_ara(c, chg),
         "ksei_inst": k_inst, "bar_date": bar_date,
     }
@@ -180,7 +197,7 @@ def load_candidates(ksei_map: dict, use_cache: bool = False, max_stocks: int = 2
 
     def _fetch(tk):
         time.sleep(0.08)
-        res = m100.fetch_yahoo(f"{tk}.JK", "2mo", "1d")
+        res = m100.fetch_yahoo(f"{tk}.JK", "6mo", "1d")
         bars, _ = m100.parse_bars(res)
         return extract_features_from_bars(tk, bars, ksei_map)
 
@@ -385,6 +402,9 @@ def run_preopen_screener(use_cache: bool = False, send_email: bool = True):
     agg = {}
     fca_cache = {}
     fca_blocked = []
+    news_cache = {}
+    news_blocked = []
+    trend_blocked = set()
 
     def _is_fca(tk: str) -> bool:
         if tk not in fca_cache:
@@ -393,13 +413,31 @@ def run_preopen_screener(use_cache: bool = False, send_email: bool = True):
                 fca_blocked.append(tk)
         return fca_cache[tk]
 
+    def _is_bad_news(tk: str) -> bool:
+        if tk not in news_cache:
+            news_cache[tk] = ag.check_news_sanity(tk)
+            if news_cache[tk]["status"] == "BLOCK":
+                news_blocked.append((tk, news_cache[tk]["flags"]))
+        return news_cache[tk]["status"] == "BLOCK"
+
     for sid, friendly, wr, pf, avg_n, lo, hi, ex_wib, mode_lbl, ffn, rfn in PREOPEN_STRATEGIES:
-        hits = [x for x in cands if ffn(x[1], sp_dn)]
+        raw_hits = [x for x in cands if ffn(x[1], sp_dn)]
+        # Lapis 1 Anti-Gorengan: Momentum wajib Close>SMA20 & SMA20>SMA50; Snapback wajib SMA20>SMA50
+        hits = []
+        for tk, f in raw_hits:
+            if mode_lbl == "Momentum":
+                ok_tr, _ = ag.is_healthy_trend(f, mode="F2_GC")
+            else:
+                ok_tr = float(f.get("sma20", 0.0)) > float(f.get("sma50", 0.0))
+            if not ok_tr:
+                trend_blocked.add(tk)
+                continue
+            hits.append((tk, f))
         hits.sort(key=lambda x: rfn(x[1]), reverse=True)
-        # Filter out [X] FCA Call Auction stocks on top candidates
+        # Filter out [X] FCA Call Auction & Bad News/UMA stocks on top candidates
         clean_hits = []
         for tk, f in hits[:12]:
-            if _is_fca(tk):
+            if _is_fca(tk) or _is_bad_news(tk):
                 continue
             clean_hits.append((tk, f))
             if len(clean_hits) >= 3:
